@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>الاختبار القبلي والبعدي — شركة سكاي للتدريب والاستشارات</title>
+<title>أساليب التدريس المتمركزة حول الطفل — شركة سكاي للتدريب والاستشارات</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
 <!--
@@ -11,11 +11,14 @@
   ربط الاختبار بـ Google Sheets — عشان إجابات كل الناس توصلك
 =====================================================================
   1) افتح Google Sheet جديد  ←  Extensions  ←  Apps Script
-  2) امسح الكود الموجود والصق الكود ده واعمل Save:
+  2) امسح الكود الموجود والصق الكود ده واعمل Save، وبعدها شغّل updateResults مرة واحدة ووافق على الصلاحيات:
 
 var RESULTS = 'النتائج';
 
-/* بيستقبل إجابة كل طالب من صفحة الاختبار */
+/* افتح رابط /exec في المتصفح: لو ظهرت الجملة دي يبقى الربط شغال */
+function doGet() { return ContentService.createTextOutput('الربط شغال ✓'); }
+
+/* بيستقبل إجابة كل متدربة من صفحة الاختبار */
 function doPost(e) {
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
@@ -33,14 +36,14 @@ function doPost(e) {
   return ContentService.createTextOutput('ok');
 }
 
-/* شغّلها مرة واحدة بعد لصق الكود عشان تحسب الإجابات القديمة كمان */
+/* شغّلها مرة واحدة بعد لصق الكود عشان تدي الصلاحيات وتجهّز صفحة النتائج */
 function updateResults() { refresh(true); }
 
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('الاختبارات').addItem('تحديث النتائج', 'updateResults').addToUi();
 }
 
-/* قفل منفصل: تحديث النتائج مايعطلش تسجيل إجابات باقي الطلبة */
+/* قفل منفصل: تحديث النتائج مايعطلش تسجيل إجابات الباقيين */
 function refresh(force) {
   var lock = LockService.getUserLock();
   if (!lock.tryLock(60000)) return;
@@ -57,28 +60,32 @@ function buildResults() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var data = rawSheet().getDataRange().getValues();
   var h = data[0], col = function (n) { return h.indexOf(n); };
-  var cName = col('اسم المشارك'), cPhase = col('الاختبار'), cScore = col('الدرجة'), cTotal = col('من');
+  var cName = col('الاسم أو الرمز'), cPhase = col('الاختبار'), cScore = col('الدرجة'), cTotal = col('من');
+  var cOrg = col('المؤسسة'), cExp = col('سنوات الخبرة');
   var map = {}, list = [];
   if (cName > -1 && cPhase > -1 && cScore > -1) data.slice(1).forEach(function (r) {
     var name = String(r[cName]).trim(), k = 'n:' + norm(name);
     if (!name || r[cScore] === '') return;
     if (!map[k]) { map[k] = { name: name }; list.push(map[k]); }
+    map[k].org = cOrg > -1 ? r[cOrg] : '';
+    map[k].exp = cExp > -1 ? r[cExp] : '';
     map[k][r[cPhase]] = { s: Number(r[cScore]), t: Number(r[cTotal]) || 10 };   // آخر محاولة هي المعتمدة
   });
   list.sort(function (a, b) { return a.name.localeCompare(b.name, 'ar'); });
 
-  var rows = [['اسم المشارك', 'درجة القبلي', 'تقدير القبلي', 'درجة البعدي', 'تقدير البعدي', 'التحسن']];
+  var rows = [['الاسم أو الرمز', 'المؤسسة', 'سنوات الخبرة', 'درجة القبلي', 'تقدير القبلي', 'درجة البعدي', 'تقدير البعدي', 'التحسن']];
+  var W = rows[0].length;
   list.forEach(function (p) {
     var a = p['قبلي'], b = p['بعدي'];
-    rows.push([safe(p.name), a ? a.s : '', a ? grade(a.s, a.t) : 'لم يمتحن', b ? b.s : '', b ? grade(b.s, b.t) : 'لم يمتحن', a && b ? b.s - a.s : '']);
+    rows.push([safe(p.name), safe(p.org), p.exp, a ? a.s : '', a ? grade(a.s, a.t) : 'لم تمتحن', b ? b.s : '', b ? grade(b.s, b.t) : 'لم تمتحن', a && b ? b.s - a.s : '']);
   });
 
   var out = ss.getSheetByName(RESULTS);
-  if (!out) { out = ss.insertSheet(RESULTS, ss.getSheets().length); out.setRightToLeft(true); out.setColumnWidth(1, 220); }
-  out.getRange(1, 1, out.getMaxRows(), 6).clearContent();
+  if (!out) { out = ss.insertSheet(RESULTS, ss.getSheets().length); out.setRightToLeft(true); out.setColumnWidth(1, 220); out.setColumnWidth(2, 180); }
+  out.getRange(1, 1, out.getMaxRows(), W).clearContent();
   if (out.getMaxRows() < rows.length) out.insertRowsAfter(out.getMaxRows(), rows.length - out.getMaxRows());
-  out.getRange(1, 1, rows.length, 6).setValues(rows).setHorizontalAlignment('center');
-  out.getRange(1, 1, 1, 6).setFontWeight('bold').setBackground('#0f766e').setFontColor('#ffffff');
+  out.getRange(1, 1, rows.length, W).setValues(rows).setHorizontalAlignment('center');
+  out.getRange(1, 1, 1, W).setFontWeight('bold').setBackground('#0f766e').setFontColor('#ffffff');
   out.setFrozenRows(1);
 }
 
@@ -97,7 +104,7 @@ function norm(s) {
   3) Deploy ← New deployment ← اختار النوع Web app
      Execute as: Me   |   Who has access: Anyone   ← Deploy ← Authorize
   4) انسخ رابط الـ Web app (بيخلص بـ /exec) وحطه في SHEET_ENDPOINT تحت.
-  كل إجابة هتنزل صف في أول صفحة، وصفحة «النتائج» فيها درجة وتقدير كل طالب في القبلي والبعدي.
+  كل إجابة هتنزل صف في أول صفحة، وصفحة «النتائج» فيها درجة وتقدير كل متدربة في القبلي والبعدي.
   لو عدّلت الكود بعد كده: Deploy ← Manage deployments ← Edit ← Version: New version ← Deploy (الرابط بيفضل زي ما هو).
 =====================================================================
 -->
@@ -131,25 +138,27 @@ function norm(s) {
   .choice .ico{display:block;font-size:34px;line-height:1.4}
   .choice b{display:block;font-size:19px}
   .choice small{color:var(--muted);font-size:13.5px}
-  .fields{display:grid;grid-template-columns:2fr 1fr;gap:14px;margin-top:14px}
+  .fields{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}
   .fields label{font-weight:700;display:block;margin-bottom:6px}
-  input[type=text],input[type=date],input[type=password]{width:100%;min-width:0;font:inherit;padding:11px 14px;border:1.5px solid var(--line);border-radius:12px;background:#fff;color:var(--ink)}
+  input[type=text],input[type=date],input[type=number],input[type=password]{width:100%;min-width:0;font:inherit;padding:11px 14px;border:1.5px solid var(--line);border-radius:12px;background:#fff;color:var(--ink)}
   input:focus{outline:2px solid var(--brand-2);outline-offset:1px}
-  .q{border-top:1px solid var(--line);padding:16px 0;margin:0;display:grid;grid-template-columns:1fr auto;gap:8px 16px;align-items:center}
-  .q .t{display:flex;gap:10px;align-items:flex-start;font-weight:700}
+  .q{border:0;border-top:1px solid var(--line);padding:18px 0;margin:0;min-width:0}
+  .q .t{display:flex;gap:10px;align-items:flex-start;font-weight:700;padding:0;margin-bottom:10px}
   .num{flex:none;width:30px;height:30px;border-radius:9px;background:var(--soft);color:var(--brand);display:grid;place-items:center;font-size:14px;font-weight:800}
-  .tf{display:flex;gap:8px}
-  .tf label{position:relative}
-  .tf input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
-  .tf span{display:flex;align-items:center;justify-content:center;gap:6px;min-width:86px;min-height:44px;padding:6px 14px;border:1.5px solid var(--line);border-radius:12px;font-weight:700}
-  .tf input:hover + span{border-color:var(--brand-2)}
-  .tf input:checked + span{background:var(--brand);border-color:var(--brand);color:#fff}
-  .tf input:focus-visible + span{outline:2px solid var(--brand-2);outline-offset:2px}
+  .opts{display:grid;gap:8px}
+  .opts label{position:relative;display:block}
+  .opts input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
+  .opts .o{display:flex;align-items:center;gap:10px;min-height:46px;padding:8px 12px;border:1.5px solid var(--line);border-radius:12px;font-weight:600}
+  .opts .o b{flex:none;width:28px;height:28px;border-radius:50%;border:1.5px solid var(--line);display:grid;place-items:center;font-size:14px;line-height:1}
+  .opts input:hover + .o{border-color:var(--brand-2)}
+  .opts input:checked + .o{background:var(--brand);border-color:var(--brand);color:#fff}
+  .opts input:checked + .o b{background:#fff;border-color:#fff;color:var(--brand)}
+  .opts input:focus-visible + .o{outline:2px solid var(--brand-2);outline-offset:2px}
   .msg{display:none;color:var(--warn);font-size:13px;font-weight:600}
   .err .msg{display:block}
   .q.err{background:#fef2f2;border-radius:10px;padding-inline:10px}
-  .q .msg{grid-column:1/-1}
-  .err input[type=text],.err input[type=date]{border-color:var(--warn)}
+  .q .msg{margin-top:8px}
+  .err input[type=text],.err input[type=date],.err input[type=number]{border-color:var(--warn)}
   .actions{display:flex;justify-content:space-between;gap:10px;margin-top:18px;flex-wrap:wrap}
   .btn{font:inherit;font-weight:700;border:0;border-radius:12px;padding:11px 24px;cursor:pointer;background:#e8f1ef;color:#24504b}
   .btn.primary{background:var(--brand);color:#fff}
@@ -177,8 +186,6 @@ function norm(s) {
     .card{padding:18px}
     .progress{padding:10px 16px}
     .fields{grid-template-columns:1fr}
-    .q{grid-template-columns:1fr}
-    .tf label{flex:1}
     .choices{gap:10px}
     .choice{padding:20px 8px}
     .choice b{font-size:16px}
@@ -202,8 +209,10 @@ function norm(s) {
 
   <section class="card step active" data-step="home">
     <div class="center">
-      <h2>اختر الاختبار</h2>
-      <p class="sub">10 عبارات، ضع صح أو خطأ أمام كل عبارة.</p>
+      <h2>أساليب التدريس المتمركزة حول الطفل</h2>
+      <p class="sub">10 أسئلة، اختاري إجابة واحدة لكل سؤال.</p>
+      <p class="note">الهدف التعرف على خبرتكِ الحالية لا تقييمكِ، وإجاباتكِ سرية وتستخدم لتطوير التدريب.</p>
+      <p class="note bad" id="notLinked" hidden>تنبيه للمدرب: الصفحة لم تُربط بـ Google Sheet بعد، والإجابات تُحفظ على هذا الجهاز فقط.</p>
     </div>
     <div class="choices">
       <button type="button" class="choice" data-phase="قبلي"><span class="ico">📝</span><b>الاختبار القبلي</b><small>قبل التدريب</small></button>
@@ -214,12 +223,14 @@ function norm(s) {
   <section class="card step" data-step="test">
     <form id="form" novalidate autocomplete="off">
       <h2 id="testTitle"></h2>
-      <p class="sub">ضع صح أو خطأ</p>
+      <p class="sub">اختاري إجابة واحدة</p>
       <div class="fields">
-        <div data-f="name"><label for="name">اسم المشارك</label><input type="text" id="name" maxlength="80"><span class="msg">اكتب اسمك</span></div>
-        <div data-f="date"><label for="date">التاريخ</label><input type="date" id="date"><span class="msg">اختر التاريخ</span></div>
+        <div data-f="name"><label for="name">الاسم أو الرمز</label><input type="text" id="name" maxlength="80"><span class="msg">اكتبي اسمكِ أو رمزكِ</span></div>
+        <div data-f="org"><label for="org">المؤسسة</label><input type="text" id="org" maxlength="120"><span class="msg">اكتبي اسم المؤسسة</span></div>
+        <div data-f="exp"><label for="exp">سنوات الخبرة</label><input type="number" id="exp" min="0" max="60" step="any" inputmode="decimal"><span class="msg">اكتبي عدد السنوات بالأرقام (0 لو لا توجد خبرة)</span></div>
+        <div data-f="date"><label for="date">التاريخ</label><input type="date" id="date"><span class="msg">اختاري التاريخ</span></div>
       </div>
-      <p class="note" id="sameName" hidden>اكتب اسمك بنفس الطريقة التي كتبته بها في الاختبار القبلي.</p>
+      <p class="note" id="sameName"></p>
       <div id="questions" style="margin-top:18px"></div>
       <div class="actions">
         <button type="button" class="btn" data-home>رجوع</button>
@@ -230,9 +241,9 @@ function norm(s) {
 
   <section class="card step center" data-step="done">
     <div class="done-ico">✓</div>
-    <h2>شكرًا لك!</h2>
+    <h2>شكرًا لكِ!</h2>
     <p class="sub" id="doneMsg"></p>
-    <div class="score"><small>درجتك</small><b id="doneScore"></b><span id="doneGrade"></span></div>
+    <div class="score"><small>درجتكِ</small><b id="doneScore"></b><span id="doneGrade"></span></div>
     <p class="note bad" id="doneWarn" hidden></p>
     <button type="button" class="btn" data-home>رجوع للصفحة الرئيسية</button>
   </section>
@@ -253,22 +264,33 @@ function norm(s) {
 
 <script>
 /* ================= الإعدادات ================= */
-const SHEET_ENDPOINT = 'https://script.google.com/macros/s/AKfycbyoFQWCgB7wPxo3FR92BP5L417_YLfbX8CTL6LNkDE3Ow5M45x234di8ZM2PvX2Eoe5ng/exec';   // رابط Google Apps Script Web App
+const SHEET_ENDPOINT = 'https://script.google.com/macros/s/AKfycbxHm6tYTwcnW2jy85HPlxHik4WuOfXWoT9JuxSPIaMXknW6x1G_RckT-F49HiUjUUpT/exec';   // رابط Google Apps Script Web App
 const ADMIN_PIN      = '2026';    // كود دخول لوحة المدرب
-const STORAGE_KEY    = 'sky_pre_post_v1';
+const STORAGE_KEY    = 'sky_child_centered_v1';
 
-/* العبارات + الإجابة الصحيحة (true = صح ، false = خطأ) — راجعها وعدّلها لو لزم */
+/* [السؤال، [الاختيارات بالترتيب]، حرف الإجابة الصحيحة] — لتعديل إجابة غيّر الحرف في آخر السؤال */
+const LETTERS = ['أ', 'ب', 'ج', 'د'];
 const QUESTIONS = [
-  ['المؤشر الواحد يكفي لإثبات الإساءة.', false],
-  ['الطفل هو كل من لم يبلغ 18 سنة.', true],
-  ['أعد الطفل بالسرية حتى يتكلم.', false],
-  ['أوثق كلمات الطفل كما قالها.', true],
-  ['الختان مسموح إذا أجراه طبيب.', false],
-  ['أحقق مع المشتبه به قبل الإبلاغ.', false],
-  ['خط نجدة الطفل هو 16000.', true],
-  ['أطلب موافقة ولي الأمر واحترم رفض الطفل قبل تصويره.', true],
-  ['العقاب البدني البسيط مقبول في الروضة.', false],
-  ['أبلغ عن المخاوف حتى لو كانت تخص زميلاً.', true]
+  ['طفل بدأ يشارك ألعابه مع صحابه ويعبر عن مشاعره ده بيعكس أي نوع من التغيرات:',
+    ['جسمية', 'التغيرات الجسمية والسلوكية والانفعالية والاجتماعية', 'زيادة المعلومات فقط'], 'ب'],
+  ['طفل عنده استعداد وراثي للذكاء لكن نشأ في بيئة تفتقر للتحفيز، ده بيوضح إيه؟',
+    ['الوراثة بتشتغل بمعزل عن البيئة', 'البيئة بتعيق ظهور الاستعداد', 'البيئة بتلغي الوراثة'], 'أ'],
+  ['من مبادئ النمو أنه:',
+    ['يتوقف ويبدأ من جديد في كل مرحلة', 'متساوي السرعة لدى جميع الأطفال', 'عملية متصلة مع وجود فروق فردية'], 'ج'],
+  ['من الخصائص العقلية للطفولة المبكرة:',
+    ['التفكير المجرد', 'حب الاستطلاع وكثرة الأسئلة', 'المشاركة من خلال اللعب'], 'ب'],
+  ['من الأسباب المشتركة للسلوك غير المرغوب:',
+    ['جذب الانتباه', 'القدوة الحسنة', 'الأمان العاطفي'], 'أ'],
+  ['أفضل تصرف مع طفل يصرخ ليحصل على لعبة:',
+    ['إعطاؤه اللعبة ليهدأ', 'صرف انتباه الطفل بوعده بهدية', 'عدم تعزيز الصراخ، ومكافأة الطلب بهدوء', 'لا شيء مما سبق'], 'ج'],
+  ['عندما يروي طفل في الرابعة قصة خيالية على أنها حقيقة:',
+    ['قد يكون خلطًا بين الخيال والواقع', 'هو كذب متعمد يستوجب العقاب', 'يُهمل الطفل ولا يُحاور'], 'أ'],
+  ['من أسس تعديل السلوك:',
+    ['توقع النتيجة في يوم واحد', 'الصبر والاستمرارية', 'تغيير الأسلوب كل ساعة'], 'ب'],
+  ['الخطة التي تحدد أنشطة كل يوم وأدواتها هي:',
+    ['السنوية', 'الشهرية', 'الأسبوعية', 'اليومية'], 'ج'],
+  ['أول ما تنطلق منه الخطة التربوية هو:',
+    ['الخصائص النمائية للطفل', 'الوسائل المتاحة', 'الأهداف'], 'أ']
 ];
 
 const $ = id => document.getElementById(id);
@@ -277,15 +299,15 @@ const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';'
 const form = $('form');
 let phase = '';
 
-$('questions').innerHTML = QUESTIONS.map(([t], i) => `
+$('questions').innerHTML = QUESTIONS.map(([t, opts], i) => `
   <div class="q" data-q="${i}" role="radiogroup" aria-labelledby="t${i}">
     <div class="t"><span class="num">${i + 1}</span><span id="t${i}">${t}</span></div>
-    <div class="tf">
-      <label><input type="radio" name="q${i}" value="صح"><span>✓ صح</span></label>
-      <label><input type="radio" name="q${i}" value="خطأ"><span>✕ خطأ</span></label>
+    <div class="opts">${opts.map((o, j) => `
+      <label><input type="radio" name="q${i}" value="${LETTERS[j]}"><span class="o"><b>${LETTERS[j]}</b><span>${o}</span></span></label>`).join('')}
     </div>
-    <span class="msg">اختر صح أو خطأ</span>
+    <span class="msg">اختاري إجابة</span>
   </div>`).join('');
+$('notLinked').hidden = !!SHEET_ENDPOINT;
 
 /* ================= التنقل ================= */
 function show(step) {
@@ -305,7 +327,7 @@ function startTest(p) {
   const d = new Date();
   $('date').value = [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
   $('testTitle').textContent = $('progLabel').textContent = 'الاختبار ال' + p;
-  $('sameName').hidden = p !== 'بعدي';
+  $('sameName').textContent = p === 'بعدي' ? 'اكتبي الاسم أو الرمز بنفس الطريقة التي كتبتِه بها في الاختبار القبلي.' : 'احفظي الاسم أو الرمز الذي ستكتبينه، لأنكِ ستستخدمينه نفسه في الاختبار البعدي.';
   updateProgress();
   show('test');
 }
@@ -324,12 +346,12 @@ form.addEventListener('input', e => {
 const load = () => { try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; } catch (e) { return []; } };
 const save = a => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(a)); return true; } catch (e) { return false; } };
 const toRow = r => {
-  const o = { 'وقت الإرسال': new Date(r.ts).toLocaleString('en-GB'), 'الاختبار': r.phase, 'اسم المشارك': r.name, 'التاريخ': r.date };
+  const o = { 'وقت الإرسال': new Date(r.ts).toLocaleString('en-GB'), 'الاختبار': r.phase, 'الاسم أو الرمز': r.name, 'المؤسسة': r.org, 'سنوات الخبرة': r.exp, 'التاريخ': r.date };
   r.answers.forEach((a, i) => o['س' + (i + 1)] = a);
   o['الدرجة'] = score(r); o['من'] = N; o['التقدير'] = grade(score(r));
   return o;
 };
-const score = r => r.answers.filter((a, i) => (a === 'صح') === QUESTIONS[i][1]).length;
+const score = r => r.answers.filter((a, i) => a === QUESTIONS[i][2]).length;
 const grade = s => { const p = s / N * 100; return p >= 85 ? 'ممتاز' : p >= 75 ? 'جيد جدًا' : p >= 65 ? 'جيد' : p >= 50 ? 'مقبول' : 'ضعيف'; };
 async function post(r) {
   try {
@@ -354,6 +376,9 @@ form.addEventListener('submit', async e => {
   if ($('send').disabled) return;
   const name = $('name').value.trim().replace(/\s+/g, ' ');
   form.querySelector('[data-f=name]').classList.toggle('err', !name);
+  const org = $('org').value.trim().replace(/\s+/g, ' ');
+  form.querySelector('[data-f=org]').classList.toggle('err', !org);
+  form.querySelector('[data-f=exp]').classList.toggle('err', !$('exp').value || !$('exp').checkValidity());
   form.querySelector('[data-f=date]').classList.toggle('err', !$('date').value);
   const answers = QUESTIONS.map((_, i) => {
     const c = form.querySelector(`[name=q${i}]:checked`);
@@ -364,7 +389,7 @@ form.addEventListener('submit', async e => {
   if (bad) { bad.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
 
   $('send').disabled = true;
-  const r = { id: Date.now() + '-' + Math.random().toString(36).slice(2), ts: Date.now(), phase, name, date: $('date').value, answers, sent: false };
+  const r = { id: Date.now() + '-' + Math.random().toString(36).slice(2), ts: Date.now(), phase, name, org, exp: Number($('exp').value), date: $('date').value, answers, sent: false };
   if (SHEET_ENDPOINT) r.sent = await post(r);
   const all = load(); all.push(r);
   const stored = save(all);
@@ -376,7 +401,7 @@ form.addEventListener('submit', async e => {
   $('doneGrade').textContent = 'التقدير: ' + grade(score(r));
   const w = $('doneWarn');
   w.hidden = r.sent || (stored && !SHEET_ENDPOINT);
-  w.textContent = stored ? 'تعذر الإرسال الآن. الإجابة محفوظة على هذا الجهاز وستُرسل عند فتح الصفحة مع وجود إنترنت.' : 'لم يتم حفظ الإجابة. أبلغ المدرب من فضلك.';
+  w.textContent = stored ? 'تعذر الإرسال الآن. الإجابة محفوظة على هذا الجهاز وستُرسل عند فتح الصفحة مع وجود إنترنت.' : 'لم يتم حفظ الإجابة. أبلغي المدرب من فضلك.';
   show('done');
 });
 
@@ -418,10 +443,10 @@ function renderAdmin() {
       <button type="button" class="btn" id="clear" style="color:var(--warn)">مسح البيانات</button>
       <button type="button" class="btn" data-home>رجوع</button>
     </div>
-    <div class="tbl"><table><thead><tr><th>اسم المشارك</th><th>القبلي</th><th>البعدي</th><th>التحسن</th></tr></thead><tbody>
+    <div class="tbl"><table><thead><tr><th>الاسم أو الرمز</th><th>القبلي</th><th>البعدي</th><th>التحسن</th></tr></thead><tbody>
     ${P.map(p => `<tr><td>${esc(p.name)}</td><td>${v(p['قبلي'])}</td><td>${v(p['بعدي'])}</td><td dir="ltr">${diff(p) > 0 ? '+' : ''}${v(diff(p))}</td></tr>`).join('') || '<tr><td colspan="4">لا توجد إجابات بعد</td></tr>'}
     </tbody></table></div>`;
-  $('dlSum').onclick = () => csv('نتائج القبلي والبعدي.csv', [['اسم المشارك', 'القبلي', 'البعدي', 'التحسن'], ...P.map(p => [p.name, p['قبلي'], p['بعدي'], diff(p)])]);
+  $('dlSum').onclick = () => csv('نتائج القبلي والبعدي.csv', [['الاسم أو الرمز', 'القبلي', 'البعدي', 'التحسن'], ...P.map(p => [p.name, p['قبلي'], p['بعدي'], diff(p)])]);
   $('dlRaw').onclick = () => { const R = all.map(toRow); if (R.length) csv('كل الإجابات.csv', [Object.keys(R[0]), ...R.map(Object.values)]); };
   let armed = false;
   $('clear').onclick = e => {
