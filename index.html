@@ -3,17 +3,18 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>أساليب التدريس المتمركزة حول الطفل — شركة سكاي للتدريب والاستشارات</title>
+<title>الاختبار الكلي — أساليب التدريس المتمركزة حول الطفل — شركة سكاي للتدريب والاستشارات</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
 <!--
 =====================================================================
   ربط الاختبار بـ Google Sheets — عشان إجابات كل الناس توصلك
 =====================================================================
-  1) افتح Google Sheet جديد  ←  Extensions  ←  Apps Script
+  1) افتح Google Sheet جديد (غير بتاع الاختبار القديم)  ←  Extensions  ←  Apps Script
   2) امسح الكود الموجود والصق الكود ده واعمل Save، وبعدها شغّل updateResults مرة واحدة ووافق على الصلاحيات:
 
 var RESULTS = 'النتائج';
+var TOTAL = 31;
 
 /* افتح رابط /exec في المتصفح: لو ظهرت الجملة دي يبقى الربط شغال */
 function doGet() { return ContentService.createTextOutput('الربط شغال ✓'); }
@@ -26,14 +27,22 @@ function doPost(e) {
     var sh = rawSheet();
     var d = JSON.parse(e.postData.contents);
     var headers = sh.getLastRow() === 0 ? [] : sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
+    if (isRepeated(sh, headers, d['كود الإرسال'])) return ContentService.createTextOutput('ok');
     Object.keys(d).forEach(function (k) { if (headers.indexOf(k) === -1) headers.push(k); });
     sh.getRange(1, 1, 1, headers.length).setValues([headers]);
     sh.appendRow(headers.map(function (h) { return safe(d[h] === undefined ? '' : d[h]); }));
     SpreadsheetApp.flush();
     PropertiesService.getScriptProperties().setProperty('dirty', '1');
   } finally { lock.releaseLock(); }
-  refresh(false);
+  try { refresh(false); } catch (err) { console.error(err); }   // الإجابة اتسجلت خلاص، والنتائج بتتحدث مع الإجابة اللي بعدها
   return ContentService.createTextOutput('ok');
+}
+
+/* لو نفس الإجابة اتبعتت مرتين (النت قطع وقت الإرسال مثلًا) تتسجل مرة واحدة */
+function isRepeated(sh, headers, id) {
+  var c = headers.indexOf('كود الإرسال'), last = sh.getLastRow();
+  if (!id || c === -1 || last < 2) return false;
+  return sh.getRange(2, c + 1, last - 1, 1).getValues().some(function (r) { return String(r[0]) === String(id); });
 }
 
 /* شغّلها مرة واحدة بعد لصق الكود عشان تدي الصلاحيات وتجهّز صفحة النتائج */
@@ -69,11 +78,11 @@ function buildResults() {
     if (!map[k]) { map[k] = { name: name }; list.push(map[k]); }
     map[k].org = cOrg > -1 ? r[cOrg] : '';
     map[k].exp = cExp > -1 ? r[cExp] : '';
-    map[k][r[cPhase]] = { s: Number(r[cScore]), t: Number(r[cTotal]) || 10 };   // آخر محاولة هي المعتمدة
+    map[k][r[cPhase]] = { s: Number(r[cScore]), t: Number(r[cTotal]) || TOTAL };   // آخر محاولة هي المعتمدة
   });
   list.sort(function (a, b) { return a.name.localeCompare(b.name, 'ar'); });
 
-  var rows = [['الاسم أو الرمز', 'المؤسسة', 'سنوات الخبرة', 'درجة القبلي', 'تقدير القبلي', 'درجة البعدي', 'تقدير البعدي', 'التحسن']];
+  var rows = [['الاسم أو الرمز', 'المؤسسة', 'سنوات الخبرة', 'درجة القبلي من ' + TOTAL, 'تقدير القبلي', 'درجة البعدي من ' + TOTAL, 'تقدير البعدي', 'التحسن']];
   var W = rows[0].length;
   list.forEach(function (p) {
     var a = p['قبلي'], b = p['بعدي'];
@@ -81,7 +90,7 @@ function buildResults() {
   });
 
   var out = ss.getSheetByName(RESULTS);
-  if (!out) { out = ss.insertSheet(RESULTS, ss.getSheets().length); out.setRightToLeft(true); out.setColumnWidth(1, 220); out.setColumnWidth(2, 180); }
+  if (!out) { out = ss.insertSheet(RESULTS, ss.getSheets().length); out.setRightToLeft(true); out.setColumnWidth(1, 220); out.setColumnWidth(2, 180); out.setColumnWidth(4, 130); out.setColumnWidth(6, 130); }
   out.getRange(1, 1, out.getMaxRows(), W).clearContent();
   if (out.getMaxRows() < rows.length) out.insertRowsAfter(out.getMaxRows(), rows.length - out.getMaxRows());
   out.getRange(1, 1, rows.length, W).setValues(rows).setHorizontalAlignment('center');
@@ -209,8 +218,8 @@ function norm(s) {
 
   <section class="card step active" data-step="home">
     <div class="center">
-      <h2>أساليب التدريس المتمركزة حول الطفل</h2>
-      <p class="sub">10 أسئلة، اختاري إجابة واحدة لكل سؤال.</p>
+      <h2>الاختبار الكلي</h2>
+      <p class="sub">أساليب التدريس المتمركزة حول الطفل<br>31 سؤالًا، اختاري إجابة واحدة لكل سؤال.</p>
       <p class="note">الهدف التعرف على خبرتكِ الحالية لا تقييمكِ، وإجاباتكِ سرية وتستخدم لتطوير التدريب.</p>
       <p class="note bad" id="notLinked" hidden>تنبيه للمدرب: الصفحة لم تُربط بـ Google Sheet بعد، والإجابات تُحفظ على هذا الجهاز فقط.</p>
     </div>
@@ -264,17 +273,18 @@ function norm(s) {
 
 <script>
 /* ================= الإعدادات ================= */
-const SHEET_ENDPOINT = 'https://script.google.com/macros/s/AKfycbxHm6tYTwcnW2jy85HPlxHik4WuOfXWoT9JuxSPIaMXknW6x1G_RckT-F49HiUjUUpT/exec';   // رابط Google Apps Script Web App
+const SHEET_ENDPOINT = 'https://script.google.com/macros/s/AKfycbxT8NRfRhCRhloUfCCka5tl0fSkwQGHVCzU4ubpb5K6hXpsqxXYWUKv9RlITpKzp6LZ-A/exec';   // رابط Google Apps Script Web App
 const ADMIN_PIN      = '2026';    // كود دخول لوحة المدرب
-const STORAGE_KEY    = 'sky_child_centered_v1';
+const STORAGE_KEY    = 'sky_total_test_v1';
 
 /* [السؤال، [الاختيارات بالترتيب]، حرف الإجابة الصحيحة] — لتعديل إجابة غيّر الحرف في آخر السؤال */
 const LETTERS = ['أ', 'ب', 'ج', 'د'];
 const QUESTIONS = [
+  /* الجزء الأول */
   ['طفل بدأ يشارك ألعابه مع صحابه ويعبر عن مشاعره ده بيعكس أي نوع من التغيرات:',
     ['جسمية', 'التغيرات الجسمية والسلوكية والانفعالية والاجتماعية', 'زيادة المعلومات فقط'], 'ب'],
   ['طفل عنده استعداد وراثي للذكاء لكن نشأ في بيئة تفتقر للتحفيز، ده بيوضح إيه؟',
-    ['الوراثة بتشتغل بمعزل عن البيئة', 'البيئة بتعيق ظهور الاستعداد', 'البيئة بتلغي الوراثة'], 'أ'],
+    ['الوراثة بتشتغل بمعزل عن البيئة', 'البيئة بتعيق ظهور الاستعداد', 'البيئة بتلغي الوراثة'], 'ب'],
   ['من مبادئ النمو أنه:',
     ['يتوقف ويبدأ من جديد في كل مرحلة', 'متساوي السرعة لدى جميع الأطفال', 'عملية متصلة مع وجود فروق فردية'], 'ج'],
   ['من الخصائص العقلية للطفولة المبكرة:',
@@ -288,9 +298,54 @@ const QUESTIONS = [
   ['من أسس تعديل السلوك:',
     ['توقع النتيجة في يوم واحد', 'الصبر والاستمرارية', 'تغيير الأسلوب كل ساعة'], 'ب'],
   ['الخطة التي تحدد أنشطة كل يوم وأدواتها هي:',
-    ['السنوية', 'الشهرية', 'الأسبوعية', 'اليومية'], 'ج'],
+    ['السنوية', 'الشهرية', 'الأسبوعية', 'اليومية'], 'د'],
   ['أول ما تنطلق منه الخطة التربوية هو:',
-    ['الخصائص النمائية للطفل', 'الوسائل المتاحة', 'الأهداف'], 'أ']
+    ['الخصائص النمائية للطفل', 'الوسائل المتاحة', 'الأهداف'], 'أ'],
+  /* الجزء الثاني */
+  ['ناتج التعلم هو:',
+    ['ما ستشرحه المعلمة', 'ما يستطيع الطفل فعله بعد النشاط', 'الأدوات المستخدمة في النشاط'], 'ب'],
+  ['أي هدف يمكن قياسه؟',
+    ['أن يسمّي الطفل ثلاثة حيوانات', 'أن يفهم الطفل عالم الحيوانات', 'أن يستوعب الطفل أنواع الحيوانات'], 'أ'],
+  ['«أن يقص الطفل شكل دائرة» هدف:',
+    ['معرفي', 'وجداني', 'مهاري'], 'ج'],
+  ['«أن يبادر الطفل بمساعدة زميله» هدف:',
+    ['وجداني', 'مهاري', 'معرفي'], 'أ'],
+  ['الهدف الجيد يركز على:',
+    ['نشاط المعلمة', 'سلوك الطفل', 'محتوى الكتاب'], 'ب'],
+  ['من مواصفات الهدف الجيد أن يكون:',
+    ['عامًا يشمل أشياء كثيرة', 'طويلًا ومفصلًا بأكثر من فعل', 'محددًا ويمكن قياسه'], 'ج'],
+  ['طفل يجري في الفصل، الأفضل أن نقول:',
+    ['«امشِ بهدوء من فضلك»', '«لا تجرِ وإلا عاقبتك»', '«أنت دائمًا مزعج»'], 'أ'],
+  ['بعد اللعبة التعليمية من المهم أن:',
+    ['ننتقل فورًا لنشاط آخر', 'نسأل الأطفال عما تعلموه', 'نكافئ الفائز فقط'], 'ب'],
+  /* الجزء الثالث */
+  ['الدعم السلوكي الإيجابي يبدأ بـ:',
+    ['معاقبة الطفل أمام زملائه', 'فهم سبب السلوك', 'تجاهل جميع السلوكيات'], 'ب'],
+  ['من أفضل صيغ قواعد القاعة:',
+    ['لا تجرِ', 'ممنوع الحركة', 'نمشي بهدوء داخل القاعة'], 'ج'],
+  ['النشاط اللاصفي:',
+    ['يتم خارج إطار الحصة وينمي المهارات والميول', 'لا يرتبط بأي هدف', 'يقتصر على المتفوقين'], 'أ'],
+  ['أهم شرط في المعينة التدريسية للأطفال:',
+    ['ارتفاع ثمنها', 'أمانها وارتباطها بالهدف', 'كثرة ألوانها'], 'ب'],
+  ['من المواد منخفضة التكلفة:',
+    ['الأجهزة اللوحية', 'الكرتون والأقمشة المعاد استخدامها', 'السبورة الذكية'], 'ب'],
+  ['عند ملاحظة الطفل ينبغي:',
+    ['تسجيل السلوك كما حدث دون أحكام', 'تشخيص حالته فورًا', 'مقارنته بإخوته'], 'أ'],
+  ['التعليم الشامل يعني:',
+    ['فصل الأطفال حسب قدراتهم', 'مشاركة كل طفل مع أقرانه وتوفير الدعم له', 'تقديم الطريقة نفسها للجميع'], 'ب'],
+  ['مواءمة النشاط للفروق الفردية تكون بتعديل:',
+    ['المحتوى والعملية والمنتج والبيئة', 'درجة الطفل فقط', 'مدة الاستراحة فقط'], 'أ'],
+  /* الجزء الرابع */
+  ['يختلف التقويم عن التقييم في أنه:',
+    ['يضيف العلاج والتحسين إلى الحكم', 'يقتصر على إعطاء الدرجات', 'لا يعتمد على أدلة'], 'أ'],
+  ['التقييم الذي يحدد نقطة البداية هو:',
+    ['الختامي', 'التشخيصي', 'النهائي'], 'ب'],
+  ['التقييم التكويني يتم:',
+    ['بعد انتهاء العام فقط', 'قبل التحاق الطفل بالروضة', 'أثناء التعلم'], 'ج'],
+  ['التدريس المصغر هو:',
+    ['موقف تدريبي قصير يركز على مهارة محددة ويتبعه تغذية راجعة', 'حصة كاملة دون ملاحظة', 'محاضرة نظرية'], 'أ'],
+  ['في النشاط المتمركز حول الطفل:',
+    ['تتحدث المعلمة معظم الوقت', 'يشارك الطفل بالفعل والتجريب', 'يحفظ الأطفال الإجابات'], 'ب']
 ];
 
 const $ = id => document.getElementById(id);
@@ -346,7 +401,7 @@ form.addEventListener('input', e => {
 const load = () => { try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; } catch (e) { return []; } };
 const save = a => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(a)); return true; } catch (e) { return false; } };
 const toRow = r => {
-  const o = { 'وقت الإرسال': new Date(r.ts).toLocaleString('en-GB'), 'الاختبار': r.phase, 'الاسم أو الرمز': r.name, 'المؤسسة': r.org, 'سنوات الخبرة': r.exp, 'التاريخ': r.date };
+  const o = { 'كود الإرسال': r.id, 'وقت الإرسال': new Date(r.ts).toLocaleString('en-GB'), 'الاختبار': r.phase, 'الاسم أو الرمز': r.name, 'المؤسسة': r.org, 'سنوات الخبرة': r.exp, 'التاريخ': r.date };
   r.answers.forEach((a, i) => o['س' + (i + 1)] = a);
   o['الدرجة'] = score(r); o['من'] = N; o['التقدير'] = grade(score(r));
   return o;
@@ -355,8 +410,8 @@ const score = r => r.answers.filter((a, i) => a === QUESTIONS[i][2]).length;
 const grade = s => { const p = s / N * 100; return p >= 85 ? 'ممتاز' : p >= 75 ? 'جيد جدًا' : p >= 65 ? 'جيد' : p >= 50 ? 'مقبول' : 'ضعيف'; };
 async function post(r) {
   try {
-    await fetch(SHEET_ENDPOINT, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(toRow(r)) });
-    return true;
+    const res = await fetch(SHEET_ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(toRow(r)) });
+    return res.ok && (await res.text()).trim() === 'ok';   // تأكيد إن الشيت سجّل الإجابة فعلًا
   } catch (e) { return false; }
 }
 /* أي إجابة ماتبعتتش (النت فصل مثلًا) بتتبعت تاني لوحدها */
@@ -388,12 +443,12 @@ form.addEventListener('submit', async e => {
   const bad = form.querySelector('.err');
   if (bad) { bad.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
 
-  $('send').disabled = true;
+  $('send').disabled = true; $('send').textContent = 'جاري الإرسال…';
   const r = { id: Date.now() + '-' + Math.random().toString(36).slice(2), ts: Date.now(), phase, name, org, exp: Number($('exp').value), date: $('date').value, answers, sent: false };
   if (SHEET_ENDPOINT) r.sent = await post(r);
   const all = load(); all.push(r);
   const stored = save(all);
-  $('send').disabled = false;
+  $('send').disabled = false; $('send').textContent = 'إرسال الإجابات ✓';
 
   const ok = r.sent || stored;
   $('doneMsg').textContent = ok ? `تم تسجيل الاختبار ال${phase} باسم ${name}.` : '';
