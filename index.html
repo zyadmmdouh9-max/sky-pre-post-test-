@@ -3,23 +3,30 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>الاختبار الكلي — أساليب التدريس المتمركزة حول الطفل — شركة سكاي للتدريب والاستشارات</title>
+<title>الاختبار القبلي والبعدي — شركة سكاي للتدريب والاستشارات</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
 <!--
 =====================================================================
   ربط الاختبار بـ Google Sheets — عشان إجابات كل الناس توصلك
 =====================================================================
-  1) افتح Google Sheet جديد (غير بتاع الاختبار القديم)  ←  Extensions  ←  Apps Script
+  الشيت مربوط بالفعل؟ امسح الكود القديم في Apps Script والصق ده مكانه، Save، شغّل updateResults،
+  وبعدها Deploy ← Manage deployments ← Edit ← New version ← Deploy (الرابط بيفضل زي ما هو).
+
+  أول مرة تربط؟
+  1) افتح Google Sheet جديد  ←  Extensions  ←  Apps Script
   2) امسح الكود الموجود والصق الكود ده واعمل Save، وبعدها شغّل updateResults مرة واحدة ووافق على الصلاحيات:
 
-var RESULTS = 'النتائج';
-var TOTAL = 31;
+/* لكل مدرب صفحة نتائج لوحده. الإجابات القديمة اللي مفيهاش اسم مدرب بتتحسب للأستاذة عفاف */
+var EXAMS = [
+  { trainer: 'أستاذة عفاف', sheet: 'النتائج', total: 31, info: true },
+  { trainer: 'أستاذ تامر', sheet: 'نتائج أستاذ تامر', total: 10, info: false }
+];
 
 /* افتح رابط /exec في المتصفح: لو ظهرت الجملة دي يبقى الربط شغال */
 function doGet() { return ContentService.createTextOutput('الربط شغال ✓'); }
 
-/* بيستقبل إجابة كل متدربة من صفحة الاختبار */
+/* بيستقبل إجابة كل متدرب من صفحة الاختبار */
 function doPost(e) {
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
@@ -66,31 +73,38 @@ function refresh(force) {
 }
 
 function buildResults() {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
   var data = rawSheet().getDataRange().getValues();
+  EXAMS.forEach(function (ex) { buildSheet(ex, data); });
+}
+
+function buildSheet(ex, data) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
   var h = data[0], col = function (n) { return h.indexOf(n); };
   var cName = col('الاسم أو الرمز'), cPhase = col('الاختبار'), cScore = col('الدرجة'), cTotal = col('من');
-  var cOrg = col('المؤسسة'), cExp = col('سنوات الخبرة');
+  var cOrg = col('المؤسسة'), cExp = col('سنوات الخبرة'), cTrainer = col('المدرب');
   var map = {}, list = [];
   if (cName > -1 && cPhase > -1 && cScore > -1) data.slice(1).forEach(function (r) {
+    var trainer = (cTrainer > -1 && String(r[cTrainer]).trim()) || EXAMS[0].trainer;
+    if (trainer !== ex.trainer) return;
     var name = String(r[cName]).trim(), k = 'n:' + norm(name);
     if (!name || r[cScore] === '') return;
     if (!map[k]) { map[k] = { name: name }; list.push(map[k]); }
     map[k].org = cOrg > -1 ? r[cOrg] : '';
     map[k].exp = cExp > -1 ? r[cExp] : '';
-    map[k][r[cPhase]] = { s: Number(r[cScore]), t: Number(r[cTotal]) || TOTAL };   // آخر محاولة هي المعتمدة
+    map[k][r[cPhase]] = { s: Number(r[cScore]), t: Number(r[cTotal]) || ex.total };   // آخر محاولة هي المعتمدة
   });
   list.sort(function (a, b) { return a.name.localeCompare(b.name, 'ar'); });
 
-  var rows = [['الاسم أو الرمز', 'المؤسسة', 'سنوات الخبرة', 'درجة القبلي من ' + TOTAL, 'تقدير القبلي', 'درجة البعدي من ' + TOTAL, 'تقدير البعدي', 'التحسن']];
+  var info = function (a, b) { return ex.info ? [a, b] : []; };
+  var rows = [['الاسم أو الرمز'].concat(info('المؤسسة', 'سنوات الخبرة'), ['درجة القبلي من ' + ex.total, 'تقدير القبلي', 'درجة البعدي من ' + ex.total, 'تقدير البعدي', 'التحسن'])];
   var W = rows[0].length;
   list.forEach(function (p) {
     var a = p['قبلي'], b = p['بعدي'];
-    rows.push([safe(p.name), safe(p.org), p.exp, a ? a.s : '', a ? grade(a.s, a.t) : 'لم تمتحن', b ? b.s : '', b ? grade(b.s, b.t) : 'لم تمتحن', a && b ? b.s - a.s : '']);
+    rows.push([safe(p.name)].concat(info(safe(p.org), p.exp), [a ? a.s : '', a ? grade(a.s, a.t) : 'لم يمتحن', b ? b.s : '', b ? grade(b.s, b.t) : 'لم يمتحن', a && b ? b.s - a.s : '']));
   });
 
-  var out = ss.getSheetByName(RESULTS);
-  if (!out) { out = ss.insertSheet(RESULTS, ss.getSheets().length); out.setRightToLeft(true); out.setColumnWidth(1, 220); out.setColumnWidth(2, 180); out.setColumnWidth(4, 130); out.setColumnWidth(6, 130); }
+  var out = ss.getSheetByName(ex.sheet);
+  if (!out) { out = ss.insertSheet(ex.sheet, ss.getSheets().length); out.setRightToLeft(true); out.setColumnWidths(1, W, 130); out.setColumnWidth(1, 220); }
   out.getRange(1, 1, out.getMaxRows(), W).clearContent();
   if (out.getMaxRows() < rows.length) out.insertRowsAfter(out.getMaxRows(), rows.length - out.getMaxRows());
   out.getRange(1, 1, rows.length, W).setValues(rows).setHorizontalAlignment('center');
@@ -99,7 +113,7 @@ function buildResults() {
 }
 
 function rawSheet() {
-  return SpreadsheetApp.getActiveSpreadsheet().getSheets().filter(function (s) { return s.getName() !== RESULTS; })[0];
+  return SpreadsheetApp.getActiveSpreadsheet().getSheets().filter(function (s) { return !EXAMS.some(function (x) { return x.sheet === s.getName(); }); })[0];
 }
 function grade(s, t) {
   var p = s / t * 100;
@@ -113,7 +127,7 @@ function norm(s) {
   3) Deploy ← New deployment ← اختار النوع Web app
      Execute as: Me   |   Who has access: Anyone   ← Deploy ← Authorize
   4) انسخ رابط الـ Web app (بيخلص بـ /exec) وحطه في SHEET_ENDPOINT تحت.
-  كل إجابة هتنزل صف في أول صفحة، وصفحة «النتائج» فيها درجة وتقدير كل متدربة في القبلي والبعدي.
+  كل إجابة هتنزل صف في أول صفحة، وكل مدرب له صفحة نتائج: «النتائج» للأستاذة عفاف و«نتائج أستاذ تامر».
   لو عدّلت الكود بعد كده: Deploy ← Manage deployments ← Edit ← Version: New version ← Deploy (الرابط بيفضل زي ما هو).
 =====================================================================
 -->
@@ -146,7 +160,8 @@ function norm(s) {
   .choice:hover{border-color:var(--brand-2);background:var(--soft)}
   .choice .ico{display:block;font-size:34px;line-height:1.4}
   .choice b{display:block;font-size:19px}
-  .choice small{color:var(--muted);font-size:13.5px}
+  .choice:focus-visible{outline:2px solid var(--brand-2);outline-offset:2px}
+  .choice small{display:block;line-height:1.6;color:var(--muted);font-size:13.5px}
   .fields{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}
   .fields label{font-weight:700;display:block;margin-bottom:6px}
   input[type=text],input[type=date],input[type=number],input[type=password]{width:100%;min-width:0;font:inherit;padding:11px 14px;border:1.5px solid var(--line);border-radius:12px;background:#fff;color:var(--ink)}
@@ -155,6 +170,7 @@ function norm(s) {
   .q .t{display:flex;gap:10px;align-items:flex-start;font-weight:700;padding:0;margin-bottom:10px}
   .num{flex:none;width:30px;height:30px;border-radius:9px;background:var(--soft);color:var(--brand);display:grid;place-items:center;font-size:14px;font-weight:800}
   .opts{display:grid;gap:8px}
+  .tf .opts{grid-template-columns:1fr 1fr}
   .opts label{position:relative;display:block}
   .opts input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
   .opts .o{display:flex;align-items:center;gap:10px;min-height:46px;padding:8px 12px;border:1.5px solid var(--line);border-radius:12px;font-weight:600}
@@ -187,6 +203,8 @@ function norm(s) {
   table{width:100%;border-collapse:collapse;font-size:14px}
   th,td{border:1px solid var(--line);padding:7px 9px;text-align:center}
   th{background:var(--soft)}
+  .tabs{display:flex;gap:8px;margin:12px 0}
+  .tabs .btn{flex:1;padding:10px}
   .btns{display:flex;flex-wrap:wrap;gap:8px}
   footer{text-align:center;font-size:13px;color:var(--muted);padding:4px 0 28px}
   footer button{font:inherit;background:none;border:0;color:var(--muted);text-decoration:underline;cursor:pointer;padding:8px}
@@ -218,31 +236,40 @@ function norm(s) {
 
   <section class="card step active" data-step="home">
     <div class="center">
-      <h2>الاختبار الكلي</h2>
-      <p class="sub">أساليب التدريس المتمركزة حول الطفل<br>31 سؤالًا، اختاري إجابة واحدة لكل سؤال.</p>
-      <p class="note">الهدف التعرف على خبرتكِ الحالية لا تقييمكِ، وإجاباتكِ سرية وتستخدم لتطوير التدريب.</p>
+      <h2>أهلًا بكم</h2>
+      <p class="sub">اختر المدرب لبدء الاختبار</p>
       <p class="note bad" id="notLinked" hidden>تنبيه للمدرب: الصفحة لم تُربط بـ Google Sheet بعد، والإجابات تُحفظ على هذا الجهاز فقط.</p>
+    </div>
+    <div class="choices" id="trainers"></div>
+  </section>
+
+  <section class="card step" data-step="phase">
+    <div class="center">
+      <h2 id="phTrainer"></h2>
+      <p class="sub"><b id="phTitle"></b><br><span id="phCount"></span></p>
+      <p class="note" id="phNote"></p>
     </div>
     <div class="choices">
       <button type="button" class="choice" data-phase="قبلي"><span class="ico">📝</span><b>الاختبار القبلي</b><small>قبل التدريب</small></button>
       <button type="button" class="choice" data-phase="بعدي"><span class="ico">🎓</span><b>الاختبار البعدي</b><small>بعد التدريب</small></button>
     </div>
+    <div class="actions"><button type="button" class="btn" data-home>تغيير المدرب</button></div>
   </section>
 
   <section class="card step" data-step="test">
     <form id="form" novalidate autocomplete="off">
       <h2 id="testTitle"></h2>
-      <p class="sub">اختاري إجابة واحدة</p>
+      <p class="sub" id="testSub"></p>
       <div class="fields">
-        <div data-f="name"><label for="name">الاسم أو الرمز</label><input type="text" id="name" maxlength="80"><span class="msg">اكتبي اسمكِ أو رمزكِ</span></div>
+        <div data-f="name"><label for="name" id="nameLabel"></label><input type="text" id="name" maxlength="80"><span class="msg" id="nameMsg"></span></div>
         <div data-f="org"><label for="org">المؤسسة</label><input type="text" id="org" maxlength="120"><span class="msg">اكتبي اسم المؤسسة</span></div>
         <div data-f="exp"><label for="exp">سنوات الخبرة</label><input type="number" id="exp" min="0" max="60" step="any" inputmode="decimal"><span class="msg">اكتبي عدد السنوات بالأرقام (0 لو لا توجد خبرة)</span></div>
-        <div data-f="date"><label for="date">التاريخ</label><input type="date" id="date"><span class="msg">اختاري التاريخ</span></div>
+        <div data-f="date"><label for="date">التاريخ</label><input type="date" id="date"><span class="msg" id="dateMsg"></span></div>
       </div>
       <p class="note" id="sameName"></p>
       <div id="questions" style="margin-top:18px"></div>
       <div class="actions">
-        <button type="button" class="btn" data-home>رجوع</button>
+        <button type="button" class="btn" data-back>رجوع</button>
         <button type="submit" class="btn primary" id="send">إرسال الإجابات ✓</button>
       </div>
     </form>
@@ -250,9 +277,9 @@ function norm(s) {
 
   <section class="card step center" data-step="done">
     <div class="done-ico">✓</div>
-    <h2>شكرًا لكِ!</h2>
+    <h2 id="doneTitle"></h2>
     <p class="sub" id="doneMsg"></p>
-    <div class="score"><small>درجتكِ</small><b id="doneScore"></b><span id="doneGrade"></span></div>
+    <div class="score"><small id="doneLabel"></small><b id="doneScore"></b><span id="doneGrade"></span></div>
     <p class="note bad" id="doneWarn" hidden></p>
     <button type="button" class="btn" data-home>رجوع للصفحة الرئيسية</button>
   </section>
@@ -273,13 +300,13 @@ function norm(s) {
 
 <script>
 /* ================= الإعدادات ================= */
-const SHEET_ENDPOINT = 'https://script.google.com/macros/s/AKfycbxT8NRfRhCRhloUfCCka5tl0fSkwQGHVCzU4ubpb5K6hXpsqxXYWUKv9RlITpKzp6LZ-A/exec';   // رابط Google Apps Script Web App
+const SHEET_ENDPOINT = 'https://script.google.com/macros/s/AKfycbyW0EPVF9arzS4z7mSCCZtwm7LfPqczEUfdapzlvIrWXpEDIsyj1NjsdH2TRtRI5DzA/exec';   // رابط Google Apps Script Web App
 const ADMIN_PIN      = '2026';    // كود دخول لوحة المدرب
 const STORAGE_KEY    = 'sky_total_test_v1';
 
-/* [السؤال، [الاختيارات بالترتيب]، حرف الإجابة الصحيحة] — لتعديل إجابة غيّر الحرف في آخر السؤال */
+/* أسئلة الأستاذة عفاف: [السؤال، [الاختيارات بالترتيب]، حرف الإجابة الصحيحة] — لتعديل إجابة غيّر الحرف في آخر السؤال */
 const LETTERS = ['أ', 'ب', 'ج', 'د'];
-const QUESTIONS = [
+const AFAF_QUESTIONS = [
   /* الجزء الأول */
   ['طفل بدأ يشارك ألعابه مع صحابه ويعبر عن مشاعره ده بيعكس أي نوع من التغيرات:',
     ['جسمية', 'التغيرات الجسمية والسلوكية والانفعالية والاجتماعية', 'زيادة المعلومات فقط'], 'ب'],
@@ -348,21 +375,77 @@ const QUESTIONS = [
     ['تتحدث المعلمة معظم الوقت', 'يشارك الطفل بالفعل والتجريب', 'يحفظ الأطفال الإجابات'], 'ب']
 ];
 
+/* أسئلة الأستاذ تامر: [العبارة، الإجابة الصحيحة صح أو خطأ] */
+const TAMER_QUESTIONS = [
+  ['المؤشر الواحد يكفي لإثبات الإساءة.', 'خطأ'],
+  ['الطفل هو كل من لم يبلغ 18 سنة.', 'صح'],
+  ['أعد الطفل بالسرية حتى يتكلم.', 'خطأ'],
+  ['أوثق كلمات الطفل كما قالها.', 'صح'],
+  ['الختان مسموح إذا أجراه طبيب.', 'خطأ'],
+  ['أحقق مع المشتبه به قبل الإبلاغ.', 'خطأ'],
+  ['خط نجدة الطفل هو 16000.', 'صح'],
+  ['أطلب موافقة ولي الأمر وأحترم رفض الطفل قبل تصويره.', 'صح'],
+  ['العقاب البدني البسيط مقبول في الروضة.', 'خطأ'],
+  ['أبلغ عن المخاوف حتى لو كانت تخص زميلًا.', 'صح']
+];
+
+/* المدربون. name لازم يطابق اسم المدرب في كود Apps Script
+   info: يطلب المؤسسة وسنوات الخبرة  |  tf: أسئلة صح وخطأ */
+const TRAINERS = {
+  afaf: {
+    name: 'أستاذة عفاف', ico: '👩‍🏫', title: 'أساليب التدريس المتمركزة حول الطفل', count: '31 سؤالًا، اختاري إجابة واحدة لكل سؤال.',
+    info: true, tf: false, questions: AFAF_QUESTIONS,
+    text: {
+      phNote: 'الهدف التعرف على خبرتكِ الحالية لا تقييمكِ، وإجاباتكِ سرية وتستخدم لتطوير التدريب.',
+      testSub: 'اختاري إجابة واحدة', nameLabel: 'الاسم أو الرمز', nameMsg: 'اكتبي اسمكِ أو رمزكِ', dateMsg: 'اختاري التاريخ',
+      doneTitle: 'شكرًا لكِ!', doneLabel: 'درجتكِ'
+    },
+    pre: 'احفظي الاسم أو الرمز الذي ستكتبينه، لأنكِ ستستخدمينه نفسه في الاختبار البعدي.',
+    post: 'اكتبي الاسم أو الرمز بنفس الطريقة التي كتبتِه بها في الاختبار القبلي.',
+    pick: 'اختاري إجابة', tell: 'أبلغي المدرب من فضلك.'
+  },
+  tamer: {
+    name: 'أستاذ تامر', ico: '👨‍🏫', title: 'ورشة حماية الطفل في رياض الأطفال ومساحات التعلم', count: '10 عبارات، ضع صح أو خطأ.',
+    info: false, tf: true, questions: TAMER_QUESTIONS.map(([t, a]) => [t, ['صح', 'خطأ'], a]),
+    text: {
+      phNote: 'الهدف التعرف على خبرتك الحالية لا تقييمك، وإجاباتك سرية وتستخدم لتطوير التدريب.',
+      testSub: 'ضع صح أو خطأ أمام كل عبارة', nameLabel: 'اسم المشارك', nameMsg: 'اكتب اسمك', dateMsg: 'اختر التاريخ',
+      doneTitle: 'شكرًا لك!', doneLabel: 'درجتك'
+    },
+    pre: 'اكتب اسمك كاملًا، لأنك ستستخدم الاسم نفسه في الاختبار البعدي.',
+    post: 'اكتب اسمك بنفس الطريقة التي كتبته بها في الاختبار القبلي.',
+    pick: 'اختر صح أو خطأ', tell: 'أبلغ المدرب من فضلك.'
+  }
+};
+
 const $ = id => document.getElementById(id);
-const N = QUESTIONS.length;
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const form = $('form');
-let phase = '';
+let phase = '', tid = 'afaf', T = TRAINERS.afaf;
+const trainerOf = r => TRAINERS[r.trainer] || TRAINERS.afaf;   // الإجابات القديمة كانت كلها للأستاذة عفاف
+const total = r => trainerOf(r).questions.length;
 
-$('questions').innerHTML = QUESTIONS.map(([t, opts], i) => `
+$('trainers').innerHTML = Object.entries(TRAINERS).map(([id, t]) =>
+  `<button type="button" class="choice" data-trainer="${id}"><span class="ico">${t.ico}</span><b>${t.name}</b><small>${t.title}</small></button>`).join('');
+$('notLinked').hidden = !!SHEET_ENDPOINT;
+
+function setTrainer(id) {
+  tid = id; T = TRAINERS[id];
+  $('phTrainer').textContent = T.name;
+  $('phTitle').textContent = T.title;
+  $('phCount').textContent = T.count;
+  Object.entries(T.text).forEach(([k, v]) => $(k).textContent = v);
+  form.querySelectorAll('[data-f=org],[data-f=exp]').forEach(x => x.hidden = !T.info);
+  $('questions').className = T.tf ? 'tf' : '';
+  $('questions').innerHTML = T.questions.map(([t, opts], i) => `
   <div class="q" data-q="${i}" role="radiogroup" aria-labelledby="t${i}">
     <div class="t"><span class="num">${i + 1}</span><span id="t${i}">${t}</span></div>
     <div class="opts">${opts.map((o, j) => `
-      <label><input type="radio" name="q${i}" value="${LETTERS[j]}"><span class="o"><b>${LETTERS[j]}</b><span>${o}</span></span></label>`).join('')}
+      <label><input type="radio" name="q${i}" value="${T.tf ? o : LETTERS[j]}"><span class="o"><b>${T.tf ? '✓✗'[j] : LETTERS[j]}</b><span>${o}</span></span></label>`).join('')}
     </div>
-    <span class="msg">اختاري إجابة</span>
+    <span class="msg">${T.pick}</span>
   </div>`).join('');
-$('notLinked').hidden = !!SHEET_ENDPOINT;
+}
 
 /* ================= التنقل ================= */
 function show(step) {
@@ -371,7 +454,7 @@ function show(step) {
   window.scrollTo(0, 0);
 }
 function updateProgress() {
-  const n = form.querySelectorAll('.q input:checked').length;
+  const n = form.querySelectorAll('.q input:checked').length, N = T.questions.length;
   $('progNum').textContent = `${n} من ${N}`;
   $('progBar').style.width = n / N * 100 + '%';
 }
@@ -381,15 +464,21 @@ function startTest(p) {
   form.querySelectorAll('.err').forEach(x => x.classList.remove('err'));
   const d = new Date();
   $('date').value = [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
-  $('testTitle').textContent = $('progLabel').textContent = 'الاختبار ال' + p;
-  $('sameName').textContent = p === 'بعدي' ? 'اكتبي الاسم أو الرمز بنفس الطريقة التي كتبتِه بها في الاختبار القبلي.' : 'احفظي الاسم أو الرمز الذي ستكتبينه، لأنكِ ستستخدمينه نفسه في الاختبار البعدي.';
+  $('testTitle').textContent = $('progLabel').textContent = `الاختبار ال${p} — ${T.name}`;
+  $('sameName').textContent = p === 'بعدي' ? T.post : T.pre;
   updateProgress();
   show('test');
 }
 document.addEventListener('click', e => {
   const c = e.target.closest('[data-phase]');
   if (c) startTest(c.dataset.phase);
-  if (e.target.closest('[data-home]')) show('home');
+  const t = e.target.closest('[data-trainer]');
+  if (t) {
+    setTrainer(t.dataset.trainer);
+    if (direct) startTest(direct); else show('phase');
+  }
+  if (e.target.closest('[data-back]')) show('phase');
+  if (e.target.closest('[data-home]')) { direct = ''; show('home'); }
 });
 form.addEventListener('input', e => {
   const b = e.target.closest('.q,[data-f]');
@@ -401,13 +490,15 @@ form.addEventListener('input', e => {
 const load = () => { try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; } catch (e) { return []; } };
 const save = a => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(a)); return true; } catch (e) { return false; } };
 const toRow = r => {
-  const o = { 'كود الإرسال': r.id, 'وقت الإرسال': new Date(r.ts).toLocaleString('en-GB'), 'الاختبار': r.phase, 'الاسم أو الرمز': r.name, 'المؤسسة': r.org, 'سنوات الخبرة': r.exp, 'التاريخ': r.date };
+  const o = { 'كود الإرسال': r.id, 'وقت الإرسال': new Date(r.ts).toLocaleString('en-GB'), 'المدرب': trainerOf(r).name, 'الاختبار': r.phase, 'الاسم أو الرمز': r.name };
+  if (trainerOf(r).info) { o['المؤسسة'] = r.org; o['سنوات الخبرة'] = r.exp; }
+  o['التاريخ'] = r.date;
   r.answers.forEach((a, i) => o['س' + (i + 1)] = a);
-  o['الدرجة'] = score(r); o['من'] = N; o['التقدير'] = grade(score(r));
+  o['الدرجة'] = score(r); o['من'] = total(r); o['التقدير'] = grade(score(r), total(r));
   return o;
 };
-const score = r => r.answers.filter((a, i) => a === QUESTIONS[i][2]).length;
-const grade = s => { const p = s / N * 100; return p >= 85 ? 'ممتاز' : p >= 75 ? 'جيد جدًا' : p >= 65 ? 'جيد' : p >= 50 ? 'مقبول' : 'ضعيف'; };
+const score = r => r.answers.filter((a, i) => a === trainerOf(r).questions[i][2]).length;
+const grade = (s, n) => { const p = s / n * 100; return p >= 85 ? 'ممتاز' : p >= 75 ? 'جيد جدًا' : p >= 65 ? 'جيد' : p >= 50 ? 'مقبول' : 'ضعيف'; };
 async function post(r) {
   try {
     const res = await fetch(SHEET_ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(toRow(r)) });
@@ -432,10 +523,10 @@ form.addEventListener('submit', async e => {
   const name = $('name').value.trim().replace(/\s+/g, ' ');
   form.querySelector('[data-f=name]').classList.toggle('err', !name);
   const org = $('org').value.trim().replace(/\s+/g, ' ');
-  form.querySelector('[data-f=org]').classList.toggle('err', !org);
-  form.querySelector('[data-f=exp]').classList.toggle('err', !$('exp').value || !$('exp').checkValidity());
+  form.querySelector('[data-f=org]').classList.toggle('err', T.info && !org);
+  form.querySelector('[data-f=exp]').classList.toggle('err', T.info && (!$('exp').value || !$('exp').checkValidity()));
   form.querySelector('[data-f=date]').classList.toggle('err', !$('date').value);
-  const answers = QUESTIONS.map((_, i) => {
+  const answers = T.questions.map((_, i) => {
     const c = form.querySelector(`[name=q${i}]:checked`);
     form.querySelector(`[data-q="${i}"]`).classList.toggle('err', !c);
     return c && c.value;
@@ -444,27 +535,29 @@ form.addEventListener('submit', async e => {
   if (bad) { bad.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
 
   $('send').disabled = true; $('send').textContent = 'جاري الإرسال…';
-  const r = { id: Date.now() + '-' + Math.random().toString(36).slice(2), ts: Date.now(), phase, name, org, exp: Number($('exp').value), date: $('date').value, answers, sent: false };
+  const r = { id: Date.now() + '-' + Math.random().toString(36).slice(2), ts: Date.now(), trainer: tid, phase, name, org: T.info ? org : '', exp: T.info ? Number($('exp').value) : '', date: $('date').value, answers, sent: false };
   if (SHEET_ENDPOINT) r.sent = await post(r);
   const all = load(); all.push(r);
   const stored = save(all);
   $('send').disabled = false; $('send').textContent = 'إرسال الإجابات ✓';
 
   const ok = r.sent || stored;
-  $('doneMsg').textContent = ok ? `تم تسجيل الاختبار ال${phase} باسم ${name}.` : '';
-  $('doneScore').textContent = `${score(r)} من ${N}`;
-  $('doneGrade').textContent = 'التقدير: ' + grade(score(r));
+  $('doneMsg').textContent = ok ? `تم تسجيل الاختبار ال${r.phase} (${T.name}) باسم ${name}.` : '';
+  $('doneScore').textContent = `${score(r)} من ${total(r)}`;
+  $('doneGrade').textContent = 'التقدير: ' + grade(score(r), total(r));
   const w = $('doneWarn');
   w.hidden = r.sent || (stored && !SHEET_ENDPOINT);
-  w.textContent = stored ? 'تعذر الإرسال الآن. الإجابة محفوظة على هذا الجهاز وستُرسل عند فتح الصفحة مع وجود إنترنت.' : 'لم يتم حفظ الإجابة. أبلغي المدرب من فضلك.';
+  w.textContent = stored ? 'تعذر الإرسال الآن. الإجابة محفوظة على هذا الجهاز وستُرسل عند فتح الصفحة مع وجود إنترنت.' : 'لم يتم حفظ الإجابة. ' + T.tell;
   show('done');
 });
 
 /* ================= لوحة المدرب ================= */
 const norm = s => s.replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/\s+/g, ' ').trim().toLowerCase();
+let adminId = 'afaf';
+const mine = () => load().filter(r => trainerOf(r) === TRAINERS[adminId]);
 function people() {
   const m = new Map();
-  load().forEach(r => {                       // آخر إجابة هي المعتمدة لو الاسم اتكرر
+  mine().forEach(r => {                       // آخر إجابة هي المعتمدة لو الاسم اتكرر
     const k = norm(r.name);
     if (!m.has(k)) m.set(k, { name: r.name });
     m.get(k)[r.phase] = score(r);
@@ -481,10 +574,11 @@ function csv(name, rows) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 function renderAdmin() {
-  const all = load(), P = people(), v = x => x === undefined || x === '' ? '—' : x;
+  const all = mine(), A = TRAINERS[adminId], N = A.questions.length, P = people(), v = x => x === undefined || x === '' ? '—' : x;
   const has = k => P.filter(p => p[k] !== undefined).map(p => p[k]);
   $('admin').innerHTML = `
     <h2>لوحة المدرب</h2>
+    <div class="tabs">${Object.entries(TRAINERS).map(([id, t]) => `<button type="button" class="btn${id === adminId ? ' primary' : ''}" aria-pressed="${id === adminId}" data-tab="${id}">${t.name}</button>`).join('')}</div>
     <p class="note">الأرقام هنا للإجابات المسجلة على هذا الجهاز فقط. ${SHEET_ENDPOINT ? 'إجابات كل الأجهزة موجودة في Google Sheet.' : 'لتجميع إجابات كل الأجهزة اربط الملف بـ Google Sheets (الشرح في أول الملف).'}</p>
     <div class="stats">
       <div class="stat"><b>${has('قبلي').length}</b>أدوا القبلي</div>
@@ -495,18 +589,19 @@ function renderAdmin() {
     <div class="btns">
       <button type="button" class="btn primary" id="dlSum">تنزيل النتائج (CSV)</button>
       <button type="button" class="btn" id="dlRaw">تنزيل كل الإجابات (CSV)</button>
-      <button type="button" class="btn" id="clear" style="color:var(--warn)">مسح البيانات</button>
+      <button type="button" class="btn" id="clear" style="color:var(--warn)">مسح بيانات ${A.name}</button>
       <button type="button" class="btn" data-home>رجوع</button>
     </div>
     <div class="tbl"><table><thead><tr><th>الاسم أو الرمز</th><th>القبلي</th><th>البعدي</th><th>التحسن</th></tr></thead><tbody>
     ${P.map(p => `<tr><td>${esc(p.name)}</td><td>${v(p['قبلي'])}</td><td>${v(p['بعدي'])}</td><td dir="ltr">${diff(p) > 0 ? '+' : ''}${v(diff(p))}</td></tr>`).join('') || '<tr><td colspan="4">لا توجد إجابات بعد</td></tr>'}
     </tbody></table></div>`;
-  $('dlSum').onclick = () => csv('نتائج القبلي والبعدي.csv', [['الاسم أو الرمز', 'القبلي', 'البعدي', 'التحسن'], ...P.map(p => [p.name, p['قبلي'], p['بعدي'], diff(p)])]);
-  $('dlRaw').onclick = () => { const R = all.map(toRow); if (R.length) csv('كل الإجابات.csv', [Object.keys(R[0]), ...R.map(Object.values)]); };
+  $('admin').querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { adminId = b.dataset.tab; renderAdmin(); });
+  $('dlSum').onclick = () => csv(`نتائج القبلي والبعدي - ${A.name}.csv`, [['الاسم أو الرمز', 'القبلي', 'البعدي', 'التحسن'], ...P.map(p => [p.name, p['قبلي'], p['بعدي'], diff(p)])]);
+  $('dlRaw').onclick = () => { const R = all.map(toRow); if (R.length) csv(`كل الإجابات - ${A.name}.csv`, [Object.keys(R[0]), ...R.map(Object.values)]); };
   let armed = false;
   $('clear').onclick = e => {
     if (!armed) { armed = true; e.target.textContent = 'اضغط مرة أخرى لتأكيد المسح النهائي'; return; }
-    save([]); renderAdmin();
+    save(load().filter(r => trainerOf(r) !== A)); renderAdmin();
   };
 }
 $('openAdmin').onclick = () => { $('pin').value = ''; $('pinErr').hidden = true; show('pin'); $('pin').focus(); };
@@ -515,9 +610,14 @@ $('pinForm').onsubmit = e => {
   if ($('pin').value === ADMIN_PIN) { renderAdmin(); show('admin'); } else $('pinErr').hidden = false;
 };
 
-/* روابط مباشرة: ?test=pre للقبلي  و  ?test=post للبعدي */
-const direct = { pre: 'قبلي', post: 'بعدي' }[new URLSearchParams(location.search).get('test')];
-if (direct) startTest(direct);
+/* روابط مباشرة: ?t=afaf أو ?t=tamer لصفحة المدرب، وممكن تزود عليها &test=pre للقبلي أو &test=post للبعدي */
+const params = new URLSearchParams(location.search);
+let direct = { pre: 'قبلي', post: 'بعدي' }[params.get('test')] || '';
+setTrainer('afaf');
+if (Object.hasOwn(TRAINERS, params.get('t') || '')) {
+  setTrainer(params.get('t'));
+  if (direct) startTest(direct); else show('phase');
+}
 retryPending();
 window.addEventListener('online', retryPending);
 </script>
